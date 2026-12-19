@@ -18,6 +18,7 @@ import re
 from unittest import mock
 
 from django.conf import settings
+from django.core.cache import cache
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
@@ -27,6 +28,8 @@ from core.text import one_line
 # тест-раннер собрал бы и прогнал второй раз целиком
 from orders import tests as orders_tests
 from pages.models import BlogPost, Page, PageCategory
+from redirects.middleware import CACHE_KEY as REDIRECTS_CACHE_KEY
+from redirects.models import Redirect
 
 PROD = 'https://dr-joys.com'
 # Технический домен: с него приходит запрос, в ответе его быть не должно
@@ -524,6 +527,36 @@ class ShopPausedTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, 'pages/pause.html')
         self.assertContains(response, 'https://t.me/drjoyspromo_bot')
+
+    def test_root_shows_stub_while_ru_goes_to_wildberries(self):
+        # /ru/ напечатан на QR и записью в «Редиректах» ведёт на Wildberries;
+        # голый домен обязан показать заглушку сам, не проходя через /ru/
+        wb = 'https://www.wildberries.ru/seller/250130974'
+        Redirect.objects.create(path='/ru/', destination=wb, redirect_type=301)
+        # Откат транзакции теста сигналов не шлёт — карту редиректов чистим сами
+        self.addCleanup(cache.delete, REDIRECTS_CACHE_KEY)
+
+        for lang in ('ru', 'en', 'kk'):
+            with self.subTest(lang=lang):
+                response = self.client.get('/', headers={'accept-language': lang})
+                self.assertEqual(response.status_code, 200)
+                self.assertTemplateUsed(response, 'pages/pause.html')
+                self.assertEqual(response.headers['Content-Language'], lang)
+        # Канонический адрес — сама страница, а не /ru/ (тот уводит на WB)
+        self.assertEqual(
+            response.context['canonical_url'], f'{settings.SITE_URL.rstrip("/")}/',
+        )
+
+        response = self.client.get('/ru/')
+        self.assertRedirects(response, wb, status_code=301,
+                             fetch_redirect_response=False)
+
+    @override_settings(SHOP_PAUSED=False)
+    def test_flag_off_root_redirects_to_language_home(self):
+        # Без паузы `/` ведёт себя как раньше: 302 на языковую главную
+        response = self.client.get('/', headers={'accept-language': 'kk'})
+        self.assertRedirects(response, '/kk/', status_code=302,
+                             fetch_redirect_response=False)
 
     def test_catalog_redirects_to_home(self):
         response = self.client.get('/ru/catalog/')

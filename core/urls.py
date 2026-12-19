@@ -10,11 +10,12 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from core.decorators import staff_only_404
 from core.seo import llms_txt, robots_txt
 from core.sitemaps import SITEMAPS
-from pages.views import HomeView
+from pages.views import HomeView, RootView
 
 
 # Без языкового префикса
 urlpatterns = [
+    path('', RootView.as_view(), name='root'),
     path(f'{settings.ADMIN_URL}/', admin.site.urls),
     path('robots.txt', robots_txt, name='robots_txt'),
     path('llms.txt', llms_txt, name='llms_txt'),

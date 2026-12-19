@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.core.cache import cache
+from django.http import Http404
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import DetailView, ListView, TemplateView
@@ -144,6 +145,22 @@ class HomeView(TemplateView):
                         featured[-1], featured[i] = featured[i], featured[-1]
                         break
         return featured
+
+
+class RootView(HomeView):
+    """Голый домен без языкового префикса — `/`.
+
+    На паузе отдаёт заглушку прямо здесь, а не редиректом на `/ru/`: адрес
+    `/ru/` напечатан на QR и записью в «Редиректах» уводит на Wildberries,
+    поэтому через него посетитель официального сайта до заглушки не доходил.
+    Без паузы — 404, который LocaleMiddleware превращает в прежний редирект
+    на языковую главную: поведение то же, что и без этого маршрута.
+    """
+
+    def get(self, request, *args, **kwargs):
+        if not settings.SHOP_PAUSED:
+            raise Http404
+        return super().get(request, *args, **kwargs)
 
 
 class PageCategoryDetailView(DetailView):
